@@ -31,22 +31,27 @@ export interface Quote {
   price: number;
 }
 
-export function findArbitrage({ markets, principal, dte }: CalculationInput): Opportunity[] {
-  if (principal <= 0 || dte < 1) return [];
+interface Candidate {
+  kind: OpportunityKind;
+  legs: Quote[];
+  /** Dollars each set pays, whatever the result. */
+  payoutPerSet: number;
+  requiresExhaustiveOptions: boolean;
+}
 
+/** Every set of contracts that pays the same whatever the result, profitable or not. */
+function candidates(markets: Market[]): Candidate[] {
   const quotes = collectQuotes(markets);
   const outcomes = [...new Set(quotes.map((q) => q.outcome))];
   const isMulti = markets.some((m) => m.type === "multi");
-  const results: Opportunity[] = [];
+  const found: Candidate[] = [];
 
   // 1. Yes and No on the same outcome. One side always pays $1.
   for (const outcome of outcomes) {
     const yes = quotes.filter((q) => q.outcome === outcome && q.side === "Yes");
     const no = quotes.filter((q) => q.outcome === outcome && q.side === "No");
     for (const y of yes) {
-      for (const n of no) {
-        push(results, "yes-no", [y, n], 1, principal, dte, false);
-      }
+      for (const n of no) found.push({ kind: "yes-no", legs: [y, n], payoutPerSet: 1, requiresExhaustiveOptions: false });
     }
   }
 
@@ -54,14 +59,51 @@ export function findArbitrage({ markets, principal, dte }: CalculationInput): Op
   if (isMulti && outcomes.length >= 2) {
     // 2. Yes on every outcome. Exactly one outcome wins, so the set pays $1.
     const allYes = cheapestPerOutcome(quotes, outcomes, "Yes");
-    if (allYes) push(results, "all-yes", allYes, 1, principal, dte, true);
+    if (allYes) found.push({ kind: "all-yes", legs: allYes, payoutPerSet: 1, requiresExhaustiveOptions: true });
 
     // 3. No on every outcome. Every outcome but the winner pays, so the set pays $(N − 1).
     const allNo = cheapestPerOutcome(quotes, outcomes, "No");
-    if (allNo) push(results, "all-no", allNo, outcomes.length - 1, principal, dte, true);
+    if (allNo) {
+      found.push({ kind: "all-no", legs: allNo, payoutPerSet: outcomes.length - 1, requiresExhaustiveOptions: true });
+    }
   }
+  return found;
+}
 
+export function findArbitrage({ markets, principal, dte }: CalculationInput): Opportunity[] {
+  if (principal <= 0 || dte < 1) return [];
+  const results: Opportunity[] = [];
+  for (const c of candidates(markets)) {
+    push(results, c.kind, c.legs, c.payoutPerSet, principal, dte, c.requiresExhaustiveOptions);
+  }
   return results.sort((a, b) => b.profit - a.profit);
+}
+
+export interface NearMiss {
+  kind: OpportunityKind;
+  legs: Quote[];
+  /** Dollars for one set, fees included (fees priced at 100 sets). */
+  costPerSet: number;
+  payoutPerSet: number;
+  /** Cents the set costs above its payout. Prices must fall this much in total for a profit. */
+  shortfallCents: number;
+}
+
+/** The set that comes closest to a profit, for when there is no arbitrage. */
+export function closestTrade(markets: Market[]): NearMiss | null {
+  let best: NearMiss | null = null;
+  for (const c of candidates(markets)) {
+    const costPerSet = setCost(c.legs, 100).cost / 100;
+    const miss: NearMiss = {
+      kind: c.kind,
+      legs: c.legs,
+      costPerSet: round2(costPerSet),
+      payoutPerSet: c.payoutPerSet,
+      shortfallCents: Math.max(0, Math.ceil((costPerSet - c.payoutPerSet) * 100 - 1e-9)),
+    };
+    if (!best || costPerSet / c.payoutPerSet < best.costPerSet / best.payoutPerSet) best = miss;
+  }
+  return best;
 }
 
 /** Cost of buying `contracts` of every leg, in dollars. */
@@ -127,7 +169,8 @@ function collectQuotes(markets: Market[]): Quote[] {
   const quotes: Quote[] = [];
   for (const market of markets) {
     for (const option of market.options) {
-      const outcome = (market.type === "binary" ? market.title : option.name).trim();
+      // A binary market has one outcome. Without a title, call it "This market", so prices still count.
+      const outcome = market.type === "binary" ? market.title.trim() || "This market" : option.name.trim();
       if (!outcome) continue;
       // A blank price is 0. Skip it: it is a missing quote, not a free contract.
       if (option.prices.yes > 0) quotes.push({ broker: market.broker, outcome, side: "Yes", price: option.prices.yes });

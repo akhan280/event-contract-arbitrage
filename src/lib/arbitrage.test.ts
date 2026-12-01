@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FEE_RULES, findArbitrage, maxContracts, setCost } from "./arbitrage.ts";
+import { closestTrade, FEE_RULES, findArbitrage, maxContracts, setCost } from "./arbitrage.ts";
 import type { Broker, Market } from "./types";
 
 let nextId = 0;
@@ -99,4 +99,30 @@ test("needs principal and at least one day", () => {
   const markets = [binary("Polymarket", 40, 55)];
   assert.deepEqual(findArbitrage({ markets, principal: 0, dte: 30 }), []);
   assert.deepEqual(findArbitrage({ markets, principal: 100, dte: 0 }), []);
+});
+
+test("closest trade shows how far prices must fall when there is no arbitrage", () => {
+  // Polymarket has no fee. Yes 52 + No 51 = $1.03 for a $1 set, so prices must fall 3¢.
+  const markets = [binary("Polymarket", 52, 60), binary("Polymarket", 70, 51)];
+  assert.deepEqual(findArbitrage({ markets, principal: 1000, dte: 30 }), []);
+  const miss = closestTrade(markets);
+  assert.ok(miss);
+  assert.equal(miss.kind, "yes-no");
+  assert.equal(miss.shortfallCents, 3);
+  assert.deepEqual(miss.legs.map((l) => l.price), [52, 51]);
+});
+
+test("closest trade counts fees", () => {
+  // Kalshi Yes 50 + No 50 = $1.00 before fees. The fee makes it cost more than $1.
+  const miss = closestTrade([binary("Kalshi", 50, 50)]);
+  assert.ok(miss && miss.shortfallCents >= 1 && miss.costPerSet > 1);
+});
+
+test("a binary market with no title still counts its prices", () => {
+  const [opp] = findArbitrage({ markets: [binary("Polymarket", 40, 55, "")], principal: 95, dte: 30 });
+  assert.equal(opp.legs[0].outcome, "This market");
+});
+
+test("closest trade is null without a Yes and No pair or a full set", () => {
+  assert.equal(closestTrade([binary("Polymarket", 40, 0)]), null);
 });

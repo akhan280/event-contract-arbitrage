@@ -8,6 +8,8 @@ export interface LiveQuote {
   options: { name: string; yes: number; no: number }[];
   /** True when the event had more options than MAX_OPTIONS. */
   truncated: boolean;
+  /** ISO time the market closes, or null when the venue gives no real date. */
+  closesAt: string | null;
 }
 
 export type QuoteSource =
@@ -63,6 +65,7 @@ export interface KalshiMarket {
   title: string;
   yes_sub_title?: string;
   status: string;
+  close_time?: string;
   yes_ask_dollars?: string;
   no_ask_dollars?: string;
 }
@@ -89,6 +92,7 @@ export function kalshiEventToQuote(event: KalshiEvent): LiveQuote {
   return limit({
     broker: "Kalshi",
     title: event.title,
+    closesAt: closeDate(markets.map((m) => m.close_time)),
     options: markets.map((m) => ({
       name: m.yes_sub_title || m.title,
       yes: kalshiCents(m.yes_ask_dollars),
@@ -103,6 +107,7 @@ export function kalshiMarketToQuote(market: KalshiMarket, title = market.title):
     title,
     options: [{ name: title, yes: kalshiCents(market.yes_ask_dollars), no: kalshiCents(market.no_ask_dollars) }],
     truncated: false,
+    closesAt: closeDate([market.close_time]),
   };
 }
 
@@ -137,12 +142,14 @@ export interface PolymarketMarket {
   closed: boolean;
   bestAsk?: number;
   bestBid?: number;
+  endDate?: string;
 }
 
 export interface PolymarketEvent {
   slug: string;
   title: string;
   negRisk?: boolean;
+  endDate?: string;
   markets?: PolymarketMarket[];
 }
 
@@ -161,7 +168,13 @@ export function polymarketMarketToQuote(m: PolymarketMarket, title = m.question)
   } catch {
     // Keep the title.
   }
-  return { broker: "Polymarket", title: name, options: [{ name, ...polymarketPrices(m) }], truncated: false };
+  return {
+    broker: "Polymarket",
+    title: name,
+    options: [{ name, ...polymarketPrices(m) }],
+    truncated: false,
+    closesAt: closeDate([m.endDate]),
+  };
 }
 
 export function polymarketEventToQuote(event: PolymarketEvent, marketSlug: string | null): LiveQuote {
@@ -170,7 +183,7 @@ export function polymarketEventToQuote(event: PolymarketEvent, marketSlug: strin
   if (marketSlug && !chosen) throw new QuoteError("This Polymarket market is closed or does not exist.");
   if (chosen) return polymarketMarketToQuote(chosen);
   if (open.length === 0) throw new QuoteError("This Polymarket event has no open markets.");
-  if (open.length === 1) return polymarketMarketToQuote(open[0], event.title);
+  if (open.length === 1) return { ...polymarketMarketToQuote(open[0], event.title), closesAt: closeDate([event.endDate, open[0].endDate]) };
 
   if (!event.negRisk) {
     // Events such as sports games hold many separate markets. The main one shares the event slug.
@@ -182,6 +195,7 @@ export function polymarketEventToQuote(event: PolymarketEvent, marketSlug: strin
   return limit({
     broker: "Polymarket",
     title: event.title,
+    closesAt: closeDate([event.endDate, ...open.map((m) => m.endDate)]),
     options: open.map((m) => ({ name: m.groupItemTitle || m.question, ...polymarketPrices(m) })),
   });
 }
@@ -212,6 +226,18 @@ function limit(quote: Omit<LiveQuote, "truncated">): LiveQuote {
     options: [...quote.options].sort((a, b) => b.yes - a.yes).slice(0, MAX_OPTIONS),
     truncated: quote.options.length > MAX_OPTIONS,
   };
+}
+
+/**
+ * The latest valid close time: every leg must settle before the money comes back.
+ * Venues use far-future dates (Kalshi uses 2070) for "no set date", so dates over 10 years away are ignored.
+ */
+export function closeDate(times: (string | undefined)[], now = Date.now()): string | null {
+  const limitMs = now + 10 * 365 * 24 * 3600 * 1000;
+  const valid = times
+    .map((t) => (t ? Date.parse(t) : NaN))
+    .filter((ms) => Number.isFinite(ms) && ms > now && ms < limitMs);
+  return valid.length ? new Date(Math.max(...valid)).toISOString() : null;
 }
 
 /** Returns null on 404 so callers can try the next lookup. */

@@ -141,3 +141,11 @@ test("caps options at 20 and keeps the most likely", () => {
   assert.equal(quote.truncated, true);
   assert.equal(quote.options[0].name, "Option 24");
 });
+
+test("close date is the latest real date and ignores far-future placeholders", async () => {
+  const { closeDate } = await import("./quotes.ts");
+  const now = Date.parse("2026-12-01T00:00:00Z");
+  assert.equal(closeDate(["2026-12-10T00:00:00Z", "2026-12-20T00:00:00Z"], now), "2026-12-20T00:00:00.000Z");
+  assert.equal(closeDate(["2070-01-01T15:00:00Z"], now), null);
+  assert.equal(closeDate(["2026-11-01T00:00:00Z", undefined], now), null);
+});

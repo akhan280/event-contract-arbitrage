@@ -24,10 +24,10 @@ export function AdditionalInformation() {
           </AccordionTrigger>
           <AccordionContent className="px-6 py-4 border-t bg-gray-50 text-gray-600 space-y-2">
             <ol className="list-decimal pl-5 space-y-1">
-              <li>Enter the market title, the days to expiration, and the amount to invest.</li>
-              <li>Pick Binary for Yes/No markets, or Multiple Choice for markets with several options.</li>
-              <li>Add one card for each venue, and enter the Yes and No ask prices in cents.</li>
-              <li>Click Calculate Arbitrage.</li>
+              <li>Paste a Kalshi or Polymarket link. It fills in the outcomes, the live prices, and the days until close.</li>
+              <li>Paste a link for the same market on a second venue, or add a venue and type its prices.</li>
+              <li>Read the result under the table. It updates as you type and highlights the prices it uses.</li>
+              <li>If there is no arbitrage, the closest trade shows how far prices must move.</li>
             </ol>
             <a
               href="https://docs.google.com/document/d/1C5DWdrFbJzoltCERUGBZfXsBLlUBKiLJoqwe-egIekg/edit?usp=sharing"
