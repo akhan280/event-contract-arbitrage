@@ -1,36 +1,48 @@
 "use client";
-import { Suspense, useState } from "react";
-import { AlertTriangle, Loader2, Plus } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Suspense, useMemo, useState } from "react";
+import Image from "next/image";
+import { Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { AdditionalInformation } from "@/components/additional-info";
-import ArbitrageCard from "@/components/arbitrage-card";
 import Credit from "@/components/credit";
 import EmailSubscription from "@/components/email-input";
 import Header from "@/components/header";
-import { MarketCard } from "@/components/market-card";
-import { MarketInputs } from "@/components/market-header";
+import { LinkBox } from "@/components/link-box";
+import { brokerLogos, legKey, PriceTable } from "@/components/price-table";
+import { Results } from "@/components/results";
 import ShareButton from "@/components/sharable-url";
-import { useCalculator } from "@/hooks/use-calculator";
+import { useCalculator, type Days, type LinkResult } from "@/hooks/use-calculator";
 import { SharedDataLoader } from "@/hooks/use-shared-data";
 import { toast } from "@/hooks/use-toast";
+import { BROKERS, type Broker } from "@/lib/types";
 
 export default function Home() {
   const calc = useCalculator();
   const [loadingShare, setLoadingShare] = useState(false);
-  const missing = calc.missingRequirement();
 
-  const handleCalculate = () => {
-    if (missing) {
-      toast({ variant: "destructive", title: "Missing information", description: missing });
-      return;
+  const report = (result: LinkResult, what: string): boolean => {
+    if (result.error) {
+      toast({ variant: "destructive", title: `Could not load ${what}`, description: result.error });
+      return false;
     }
-    if (calc.calculate().length === 0) {
-      toast({ title: "No arbitrage found", description: "No trade makes a profit after fees at these prices." });
-    }
+    if (result.notes.length) toast({ title: `Loaded ${what}`, description: result.notes.join(" ") });
+    return true;
   };
+
+  const highlight = useMemo(() => {
+    const legs =
+      calc.outcome.kind === "found"
+        ? calc.outcome.opportunities[0].legs
+        : calc.outcome.kind === "none"
+          ? (calc.outcome.nearMiss?.legs ?? [])
+          : [];
+    return new Set(legs.map((l) => legKey(l.broker, l.outcome, l.side)));
+  }, [calc.outcome]);
+
+  const hasVenues = calc.markets.length > 0;
 
   return (
     <>
@@ -39,9 +51,9 @@ export default function Home() {
         <SharedDataLoader onLoad={calc.load} setLoading={setLoadingShare} />
       </Suspense>
 
-      <div className="flex flex-col sm:grid sm:grid-cols-[30%_70%] min-h-screen sm:h-screen sm:overflow-hidden">
-        <aside className="order-2 sm:order-1 sm:h-screen sm:overflow-y-auto flex flex-col">
-          <div className="hidden sm:block">
+      <div className="flex flex-col lg:grid lg:grid-cols-[30%_70%] min-h-screen lg:h-screen lg:overflow-hidden">
+        <aside className="order-2 lg:order-1 lg:h-screen lg:overflow-y-auto flex flex-col">
+          <div className="hidden lg:block">
             <Header />
           </div>
           <div className="flex-1 flex flex-col justify-evenly items-center">
@@ -55,95 +67,150 @@ export default function Home() {
           </div>
         </aside>
 
-        <main className="order-1 sm:order-2 sm:overflow-y-auto border-t sm:border-t-0 sm:border-l border-black/20">
+        <main className="order-1 lg:order-2 lg:overflow-y-auto border-t lg:border-t-0 lg:border-l border-black/20">
           <Card className="mb-8 border-0 shadow-none">
-            <div className="sm:hidden">
+            <div className="lg:hidden">
               <Header />
             </div>
-            <CardContent className="space-y-6">
+            <CardContent className="space-y-8 pt-6 max-w-5xl">
               {loadingShare && (
-                <p className="flex items-center gap-2 pt-4 text-sm text-gray-500">
+                <p className="flex items-center gap-2 text-sm text-gray-500">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Loading shared calculation…
                 </p>
               )}
 
-              <MarketInputs
-                marketTitle={calc.marketTitle}
-                marketType={calc.marketType}
-                dte={calc.dte}
-                principal={calc.principal}
-                onTitleChange={calc.setMarketTitle}
-                onTypeChange={calc.setMarketType}
-                onDteChange={calc.setDte}
-                onPrincipalChange={calc.setPrincipal}
-              />
-
-              <div className="space-y-4">
-                {calc.markets.map((market, index) => (
-                  <MarketCard
-                    key={market.id}
-                    market={market}
-                    isFirst={index === 0}
-                    onBrokerChange={(broker) => calc.setBroker(market.id, broker)}
-                    onRemove={() => calc.removeMarket(market.id)}
-                    onPriceChange={(i, side, value) => calc.setPrice(market.id, i, side, value)}
-                    onRenameOption={calc.renameOption}
-                    onAddOption={calc.addOption}
-                    onRemoveOption={calc.removeOption}
-                    onQuote={(quote) => {
-                      const { error, notes } = calc.applyQuote(market.id, quote);
-                      if (error) toast({ variant: "destructive", title: "Prices not applied", description: error });
-                      else toast({ title: `Loaded ${quote.broker} prices`, description: notes.join(" ") || undefined });
-                    }}
+              {!hasVenues ? (
+                <section className="space-y-4 py-6">
+                  <LinkBox
+                    large
+                    label="Paste a Kalshi or Polymarket market link"
+                    placeholder="https://kalshi.com/markets/… or https://polymarket.com/event/…"
+                    onSubmit={async (url) => report(await calc.addLink(url), "prices")}
                   />
-                ))}
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <Button onClick={calc.addMarket} variant="outline" className="w-full sm:flex-1">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Another Market
-                </Button>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button onClick={handleCalculate} className="w-full sm:flex-1">
-                        Calculate Arbitrage
-                      </Button>
-                    </TooltipTrigger>
-                    {missing && (
-                      <TooltipContent>
-                        <p>{missing}</p>
-                      </TooltipContent>
-                    )}
-                  </Tooltip>
-                </TooltipProvider>
-                <ShareButton markets={calc.markets} dte={calc.dte} principal={calc.principal} />
-              </div>
-
-              {calc.results && calc.results.length > 0 && (
-                <section className="space-y-4">
-                  <h2 className="text-lg font-medium">Arbitrage Opportunities ({calc.results.length})</h2>
-                  <Alert className="bg-amber-50 border-amber-200">
-                    <AlertTriangle className="h-4 w-4 text-amber-500" />
-                    <AlertDescription className="text-amber-800">
-                      Check that each venue settles this market on the same source, date, and rules.
-                      If two venues settle the same event differently, both legs can lose. Prices
-                      move, so confirm them before you trade. This is not financial advice.
-                    </AlertDescription>
-                  </Alert>
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                    {calc.results.map((opportunity) => (
-                      <ArbitrageCard key={opportunity.id} opportunity={opportunity} dte={calc.dte} />
-                    ))}
-                  </div>
+                  <ManualVenueButtons onAdd={calc.addManualVenue} lead="Or enter prices by hand:" />
+                  <p className="text-sm text-gray-500">
+                    The link fills in the outcomes, the live ask prices, and the days until the market closes. Then add a
+                    second venue to compare.
+                  </p>
                 </section>
+              ) : (
+                <>
+                  <Input
+                    value={calc.title}
+                    onChange={(e) => calc.setTitle(e.target.value)}
+                    placeholder="Market title (optional)"
+                    aria-label="Market title"
+                    className="text-xl lg:text-2xl h-auto py-3 border-0 border-b rounded-none shadow-none px-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
+
+                  <PriceTable
+                    markets={calc.markets}
+                    type={calc.type}
+                    title={calc.title}
+                    sources={calc.sources}
+                    highlight={highlight}
+                    onPrice={calc.setPrice}
+                    onRename={calc.renameOutcome}
+                    onAddOutcome={calc.addOutcome}
+                    onRemoveOutcome={calc.removeOutcome}
+                    onRefresh={async (id) => {
+                      report(await calc.refresh(id), "prices");
+                    }}
+                    onRemoveVenue={calc.removeVenue}
+                    onBroker={calc.setBroker}
+                    onMatch={calc.matchRow}
+                  />
+
+                  <section className="space-y-3 rounded-lg bg-gray-50 p-4">
+                    <LinkBox
+                      label="Compare another venue"
+                      placeholder="Paste a Kalshi or Polymarket link for the same market"
+                      onSubmit={async (url) => report(await calc.addLink(url), "prices")}
+                    />
+                    <ManualVenueButtons onAdd={calc.addManualVenue} lead="Or add a venue by hand:" />
+                  </section>
+
+                  <TradeSettings
+                    days={calc.days}
+                    principal={calc.principal}
+                    onDays={calc.setDays}
+                    onPrincipal={calc.setPrincipal}
+                  />
+
+                  <Results outcome={calc.outcome} days={calc.days.days} principal={calc.principal} />
+
+                  <div className="flex flex-wrap gap-2 border-t pt-4">
+                    <ShareButton markets={calc.markets} dte={calc.days.days} principal={calc.principal} />
+                    <Button variant="ghost" onClick={calc.reset} className="gap-2 text-gray-600">
+                      <RotateCcw className="h-4 w-4" />
+                      Start over
+                    </Button>
+                  </div>
+                </>
               )}
             </CardContent>
           </Card>
         </main>
       </div>
     </>
+  );
+}
+
+function ManualVenueButtons({ onAdd, lead }: { onAdd: (broker: Broker) => void; lead: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+      <span>{lead}</span>
+      {BROKERS.map((b) => (
+        <Button key={b} variant="outline" size="sm" onClick={() => onAdd(b)} className="gap-2 bg-white">
+          <Image src={brokerLogos[b]} alt="" width={16} height={16} className="rounded-full" />
+          {b}
+        </Button>
+      ))}
+      <span className="text-xs text-gray-500">Robinhood has no public price feed, so enter its prices by hand.</span>
+    </div>
+  );
+}
+
+function TradeSettings({
+  days,
+  principal,
+  onDays,
+  onPrincipal,
+}: {
+  days: Days;
+  principal: number;
+  onDays: (n: number) => void;
+  onPrincipal: (n: number) => void;
+}) {
+  const daysNote =
+    days.kind === "link" ? `From ${days.broker}'s close date` : days.kind === "default" ? "A guess. Enter the real number" : null;
+  return (
+    <section className="flex flex-wrap gap-6">
+      <div className="space-y-1">
+        <Label htmlFor="principal">Amount to invest</Label>
+        <div className="relative">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+          <Input
+            id="principal"
+            inputMode="decimal"
+            value={principal || ""}
+            onChange={(e) => onPrincipal(Math.max(0, parseFloat(e.target.value.replace(/[^\d.]/g, "")) || 0))}
+            className="w-40 pl-6 tabular-nums"
+          />
+        </div>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="dte">Days until it settles</Label>
+        <Input
+          id="dte"
+          inputMode="numeric"
+          value={days.days || ""}
+          onChange={(e) => onDays(Math.max(0, parseInt(e.target.value.replace(/\D/g, "")) || 0))}
+          className="w-40 tabular-nums"
+        />
+        {daysNote && <p className="text-xs text-gray-500">{daysNote}</p>}
+      </div>
+    </section>
   );
 }
