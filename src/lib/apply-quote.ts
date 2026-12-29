@@ -130,9 +130,9 @@ export function applyQuote(
   const matches = matchRows(target.options, quote.options, aliases);
   const missing = target.options.filter((o) => !matches.has(o.id) && aliases[o.id] !== NOT_LISTED).length;
   if (missing === target.options.length) {
-    notes.push(`${quote.broker} names the outcomes differently. Match each row to a ${quote.broker} outcome in the table.`);
+    notes.push(`${quote.broker} names the outcomes differently. Enter the prices manually or rename the options on the first card.`);
   } else if (missing) {
-    notes.push(`Match the ${missing} remaining row${missing > 1 ? "s" : ""} to a ${quote.broker} outcome in the table.`);
+    notes.push(`Enter prices manually for the ${missing} unmatched option${missing > 1 ? "s" : ""}.`);
   }
   const usedNames = new Set([...matches.values()].map((o) => o.name));
   const extra = quote.options.filter((o) => !usedNames.has(o.name));
