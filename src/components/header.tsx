@@ -26,7 +26,7 @@ export default function Header() {
           <div className="flex flex-col gap-4">
             <p className="text-lg text-gray-600 leading-relaxed">
               Leverage price discrepancies in prediction markets like{' '}
-              <span className="inline-flex items-center gap-2">
+              <span className="inline-flex max-w-full flex-wrap items-center gap-2">
                 {Object.entries(brokerLogos).map(([broker, logo], index) => (
                   <React.Fragment key={broker}>
                     <span className="inline-flex items-center">
